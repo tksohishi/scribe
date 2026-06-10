@@ -71,6 +71,8 @@ public struct Transcriber: Sendable {
             ))
         }
 
+        let fileDuration = Double(audioFile.length) / audioFile.processingFormat.sampleRate
+
         return try await withTaskCancellationHandler {
             try await analyzer.start(inputAudioFile: audioFile, finishAfterFile: true)
 
@@ -80,6 +82,15 @@ public struct Transcriber: Sendable {
                     continue
                 }
                 pieces.append(String(result.text.characters))
+
+                let processed = result.range.end.seconds
+                if fileDuration > 0, processed.isFinite {
+                    progress?(.init(
+                        stage: .transcribing,
+                        message: "Transcribing... \(Self.timestamp(processed, within: fileDuration)) / \(Self.timestamp(fileDuration, within: fileDuration))",
+                        fractionCompleted: min(processed / fileDuration, 1)
+                    ))
+                }
             }
             // A cancelled analyzer ends the results stream without throwing; surface the cancellation.
             try Task.checkCancellation()
@@ -88,5 +99,10 @@ public struct Transcriber: Sendable {
         } onCancel: {
             Task { await analyzer.cancelAndFinishNow() }
         }
+    }
+
+    private static func timestamp(_ seconds: Double, within total: Double) -> String {
+        let pattern: Duration.TimeFormatStyle.Pattern = total >= 3600 ? .hourMinuteSecond : .minuteSecond
+        return Duration.seconds(seconds).formatted(.time(pattern: pattern))
     }
 }

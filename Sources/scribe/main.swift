@@ -2,6 +2,8 @@ import Foundation
 import ScribeCore
 import Synchronization
 
+let scribeVersion = "0.1.0"
+
 let usageText = """
 usage: scribe [--locale <id>] [-o <path>] <audio-file>
 
@@ -14,6 +16,7 @@ options:
   --locale <id>        skip auto-detection and use this locale (any Apple
                        Speech locale; auto-detection considers ja-JP and en-US)
   -o, --output <path>  write the transcript to <path> instead of stdout
+  --version            show version
   -h, --help           show this help
 
 exit status: 0 success, 1 transcription failure, 64 usage error
@@ -80,6 +83,57 @@ func printStderr(_ message: String) {
     FileHandle.standardError.write(Data("\(message)\n".utf8))
 }
 
+/// Prints progress to stderr: stage messages once each; transcribing updates
+/// rewrite one line on a TTY and throttle to 10% steps when piped.
+final class ProgressPrinter: Sendable {
+    private struct State {
+        var lastMessage = ""
+        var inlineActive = false
+        var lastDecile = -1
+    }
+
+    private let state = Mutex(State())
+    private let isTTY = isatty(STDERR_FILENO) != 0
+
+    func handle(_ update: TranscriptionProgress) {
+        let line: String? = state.withLock { state in
+            if update.stage == .transcribing, let fraction = update.fractionCompleted {
+                if isTTY {
+                    state.inlineActive = true
+                    return "\r\u{1B}[K\(update.message)"
+                }
+                let decile = Int(fraction * 10)
+                guard decile > state.lastDecile else {
+                    return nil
+                }
+                state.lastDecile = decile
+                return "\(update.message)\n"
+            }
+
+            guard update.message != state.lastMessage else {
+                return nil
+            }
+            state.lastMessage = update.message
+            let prefix = state.inlineActive ? "\n" : ""
+            state.inlineActive = false
+            return "\(prefix)\(update.message)\n"
+        }
+        if let line {
+            FileHandle.standardError.write(Data(line.utf8))
+        }
+    }
+
+    func finishInlineLine() {
+        let needsNewline = state.withLock { state in
+            defer { state.inlineActive = false }
+            return state.inlineActive
+        }
+        if needsNewline {
+            FileHandle.standardError.write(Data("\n".utf8))
+        }
+    }
+}
+
 @available(macOS 26.0, *)
 @main
 struct ScribeCLI {
@@ -87,6 +141,10 @@ struct ScribeCLI {
         let arguments = Array(CommandLine.arguments.dropFirst())
         if arguments.contains("-h") || arguments.contains("--help") {
             print(usageText)
+            return
+        }
+        if arguments.contains("--version") {
+            print("scribe \(scribeVersion)")
             return
         }
 
@@ -110,19 +168,16 @@ struct ScribeCLI {
             throw CLIError.missingFile(arguments.audioPath)
         }
 
-        // Asset preparation fires the same message once per progress tick; print each message once.
-        let lastMessage = Mutex("")
-        let result = try await Transcriber().transcribe(fileURL: url, localeOverride: arguments.localeOverride) { update in
-            let isNew = lastMessage.withLock { last in
-                guard last != update.message else {
-                    return false
-                }
-                last = update.message
-                return true
+        let printer = ProgressPrinter()
+        let result: TranscriptResult
+        do {
+            result = try await Transcriber().transcribe(fileURL: url, localeOverride: arguments.localeOverride) { update in
+                printer.handle(update)
             }
-            if isNew {
-                printStderr(update.message)
-            }
+            printer.finishInlineLine()
+        } catch {
+            printer.finishInlineLine()
+            throw error
         }
         printStderr("locale: \(result.locale.identifier)")
 

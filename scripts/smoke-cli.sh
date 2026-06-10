@@ -15,6 +15,8 @@ fail() {
   exit 1
 }
 
+"$SCRIBE" --version | rg -q "^scribe [0-9]" || fail "expected --version to print a version"
+
 STDOUT_TEXT="$("$SCRIBE" --locale en-US "$ROOT_DIR/tmp/smoke/en.aiff" 2>/dev/null)"
 [[ -n "$STDOUT_TEXT" ]] || fail "expected non-empty transcript on stdout"
 

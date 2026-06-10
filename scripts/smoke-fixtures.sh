@@ -34,12 +34,14 @@ for container in m4a mp4; do
 done
 
 # Long Japanese clip: auto-detection past the 25s preview window.
-if [[ -f "$SMOKE_DIR/ja-long.aiff" ]]; then
+# Detection candidates come from the system's preferred languages, so the
+# ja_JP assertion only holds when Japanese is among them.
+if [[ -f "$SMOKE_DIR/ja-long.aiff" ]] && defaults read -g AppleLanguages | rg -q '"ja'; then
   TRANSCRIPT="$("$SCRIBE" "$SMOKE_DIR/ja-long.aiff" 2>"$STDERR_LOG")"
   rg -q "^locale: ja_JP$" "$STDERR_LOG" || fail "auto-detection did not pick ja_JP for ja-long.aiff"
   expect_keywords "$TRANSCRIPT" "天気予報" "図書館" "新幹線"
 else
-  echo "smoke-fixtures: no Japanese voice; skipped ja-long checks" >&2
+  echo "smoke-fixtures: no Japanese voice or ja not preferred; skipped ja-long checks" >&2
 fi
 
 echo "scribe fixture smoke tests passed"

@@ -12,25 +12,50 @@ public struct LanguageDetector: Sendable {
         public let naturalLanguage: NLLanguage?
     }
 
-    private let candidateIdentifiers = ["ja-JP", "en-US"]
     private let previewSeconds: Double
 
     public init(previewSeconds: Double = 25) {
         self.previewSeconds = previewSeconds
     }
 
+    /// The user's preferred languages, mapped to supported speech locales and deduplicated.
+    /// Falls back to en-US when none of them is supported.
+    public static func candidateLocales() async -> [Locale] {
+        var seen = Set<String>()
+        var candidates: [Locale] = []
+        for identifier in Locale.preferredLanguages {
+            guard let supported = try? await AssetManager.supportedLocale(for: Locale(identifier: identifier)) else {
+                continue
+            }
+            if seen.insert(supported.identifier).inserted {
+                candidates.append(supported)
+            }
+        }
+        if candidates.isEmpty, let fallback = try? await AssetManager.supportedLocale(for: Locale(identifier: "en-US")) {
+            candidates.append(fallback)
+        }
+        return candidates
+    }
+
     public func resolveLocale(for fileURL: URL, progress: ProgressHandler? = nil) async throws -> Decision {
+        let candidates = await Self.candidateLocales()
+        guard !candidates.isEmpty else {
+            throw ScribeError.speechUnavailable
+        }
+
+        // One viable language: nothing to detect, and no reason to download other models.
+        if candidates.count == 1 {
+            let locale = try await AssetManager.ensureAssets(for: candidates[0], progress: progress)
+            progress?(.init(stage: .detectingLanguage, message: "Using \(locale.identifier) (only supported preferred language).", fractionCompleted: nil))
+            return Decision(locale: locale, speechConfidence: 1, naturalLanguage: nil)
+        }
+
         progress?(.init(stage: .detectingLanguage, message: "Detecting language...", fractionCompleted: nil))
 
         var previews: [Decision] = []
         var lastError: Error?
-        for identifier in candidateIdentifiers {
+        for supported in candidates {
             try Task.checkCancellation()
-            let requested = Locale(identifier: identifier)
-            guard let supported = try? await AssetManager.supportedLocale(for: requested) else {
-                continue
-            }
-
             do {
                 _ = try await AssetManager.ensureAssets(for: supported, progress: progress)
                 previews.append(try await preview(fileURL: fileURL, locale: supported))

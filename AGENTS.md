@@ -37,8 +37,10 @@
 
 ## Design decisions
 
-- Language auto-detection previews ALL candidate locales (ja-JP, en-US) and
-  needs both models; this is inherent to confidence comparison. Per-candidate
+- Detection candidates derive from `Locale.preferredLanguages` (mapped to
+  supported speech locales, en-US fallback). A single candidate skips the
+  preview machinery entirely; multiple candidates are ALL previewed and need
+  ALL their models; this is inherent to confidence comparison. Per-candidate
   asset failures soften to `lastError`, never abort the loop.
 - On NL/speech-confidence disagreement, keep the speech-confidence winner and
   log; NL never overrides the pick.

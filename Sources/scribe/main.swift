@@ -14,7 +14,8 @@ a locale downloads its speech model (one-time, offline afterwards).
 
 options:
   --locale <id>        skip auto-detection and use this locale (any Apple
-                       Speech locale; auto-detection considers ja-JP and en-US)
+                       Speech locale; auto-detection considers the system's
+                       preferred languages)
   -o, --output <path>  write the transcript to <path> instead of stdout
   --version            show version
   -h, --help           show this help

@@ -28,7 +28,8 @@ usage: scribe [--locale <id>] [-o <path>] <audio-file>
 
 options:
   --locale <id>        skip auto-detection and use this locale (any Apple
-                       Speech locale; auto-detection considers ja-JP and en-US)
+                       Speech locale; auto-detection considers the system's
+                       preferred languages)
   -o, --output <path>  write the transcript to <path> instead of stdout
   -h, --help           show this help
 ```
@@ -42,9 +43,11 @@ fully offline afterwards).
 
 ## Language detection
 
-Without `--locale`, scribe previews the first 25 seconds with both a ja-JP and
-an en-US transcriber, compares recognition confidence, and cross-checks the
-winner with NaturalLanguage. Everything runs on-device.
+Without `--locale`, scribe detects among your system's preferred languages
+(System Settings → General → Language & Region). One preferred language: it's
+used directly, no detection pass. Several: the first 25 seconds are previewed
+with each language's transcriber and the recognition confidences compared,
+cross-checked with NaturalLanguage. Everything runs on-device.
 
 ## Development
 
@@ -59,8 +62,8 @@ is bundled.
 
 ## Limitations
 
-- Auto-detection only considers Japanese and English; use `--locale` for
-  anything else.
+- Auto-detection only considers your system's preferred languages; use
+  `--locale` for anything else.
 - One locale per file: mixed-language audio resolves to the dominant language.
 - Audio formats `SpeechAnalyzer` rejects natively are not converted yet and
   surface raw framework errors.

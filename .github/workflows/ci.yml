@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: swift build -c release
+
+      - name: Core smoke tests
+        run: ./scripts/test-core.sh
+
+      - name: CLI argument checks
+        run: |
+          B=.build/release/scribe
+          "$B" --version | grep -q "^scribe "
+          "$B" --help | grep -q "^usage:"
+          if "$B" --bogus 2>/dev/null; then echo "expected usage error"; exit 1; fi
+          if "$B" missing.m4a 2>/dev/null; then echo "expected missing-file error"; exit 1; fi
